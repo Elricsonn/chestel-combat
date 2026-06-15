@@ -1233,6 +1233,23 @@
     padding: 10px; cursor: pointer; font-family: inherit; letter-spacing: 0.05em; font-size: 13px;
   }
   .btn-add:hover { border-color: var(--gold); }
+  .flee-row { margin: 6px 0 4px; }
+  .flee-toggle {
+    width: 100%; background: rgba(212,175,110,0.05); border: 1px dashed var(--border);
+    color: var(--gold2); border-radius: 6px; padding: 7px; cursor: pointer;
+    font-family: inherit; font-size: 12px; letter-spacing: 0.04em;
+  }
+  .flee-toggle:hover { border-color: var(--gold2); }
+  .flee-toggle.active { background: rgba(232,185,106,0.18); border-style: solid; border-color: var(--gold2); color: var(--gold2); font-weight: 600; }
+  .flee-notice { margin: 4px 0 8px; font-size: 11px; line-height: 1.35; }
+  .renfort-panel {
+    max-width: 560px; margin: 0 auto 14px; background: var(--panel);
+    border: 1px solid var(--border); border-radius: 8px; padding: 16px;
+  }
+  .renfort-panel.hidden { display: none; }
+  .renfort-title { color: var(--gold2); font-size: 13px; letter-spacing: 0.05em; margin-bottom: 12px; text-align: center; }
+  .renfort-fields { display: flex; flex-direction: column; gap: 8px; }
+  .renfort-msg { margin-top: 8px; font-size: 12px; color: var(--gold2); letter-spacing: 0.03em; }
   .roster-mini { font-size: 11px; color: var(--text2); margin-top: 6px; line-height: 1.4; padding-left: 2px; }
   .roster-stats { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-top: 8px; }
   .roster-stats label {
@@ -1364,6 +1381,40 @@
     </div>
 
     <div class="cards-grid" id="cards-grid"></div>
+
+    <div style="text-align:center;margin:6px 0 14px;">
+      <button class="btn-add" onclick="toggleRenfort()">&#10133; Renfort — un combattant rejoint</button>
+      <div id="renfort-msg" class="renfort-msg" style="display:none;"></div>
+    </div>
+
+    <div id="renfort-panel" class="renfort-panel hidden">
+      <div class="renfort-title">Renfort — rejoint le combat au <strong>round suivant</strong></div>
+      <div class="renfort-fields">
+        <label class="slot-field">Camp
+          <select class="setup-select" id="renf-camp">
+            <option value="X">Camp X</option>
+            <option value="Y">Camp Y</option>
+          </select>
+        </label>
+        <label class="slot-field">Type
+          <select class="setup-select" id="renf-type" onchange="onRenfortType()"></select>
+        </label>
+        <div id="renf-joueur-fields" style="display:none;">
+          <input type="text" class="setup-select" id="renf-name" placeholder="Nom du combattant" style="margin-top:8px;">
+          <div class="roster-stats">
+            <label>CMB<input type="number" id="renf-cmb" min="-2" max="2" value="0"></label>
+            <label>FOR<input type="number" id="renf-for" min="-2" max="2" value="0"></label>
+            <label>NM<input type="number" id="renf-nm" min="0" max="9" value="0"></label>
+          </div>
+          <label class="slot-field">Arme<select class="setup-select" id="renf-weapon"></select></label>
+          <label class="slot-field">Protection<select class="setup-select" id="renf-protection"></select></label>
+        </div>
+        <label class="slot-field">État initial<select class="setup-select" id="renf-wound"></select></label>
+      </div>
+      <div style="text-align:center;margin-top:12px;">
+        <button class="btn-launch" id="renf-add-btn" disabled onclick="addRenfort()">Ajouter le renfort</button>
+      </div>
+    </div>
 
     <div style="text-align:center;">
       <button class="btn-launch" id="btn-resolve-round" disabled onclick="resolveRound()">&#9876; Résoudre ce Round</button>
@@ -1497,6 +1548,19 @@ var CREATURES = {
       { id: 'pyramid-spear', label: 'Grande Lance — B4 Incapacitant' }
     ],
     powers: ['Invulnérable (ne peut être tué)', 'Immobilité Implacable (justice sans fuite)', 'Exécuteur (tue Maria devant James)']
+  },
+  'eddie': {
+    name: 'Eddie Dombrowski',
+    type: 'Figure — bourreau-en-formation (psychose meurtrière, intracos)',
+    cmb: 1, nm: 0, for: 1,
+    defaultWeapon: 'pistolet-moyen',
+    defaultProtection: '0|0',
+    description: 'Homme corpulent (~91 kg), en état de choc puis de dissociation. Inoffensif tant que son déni tient ; mortel une fois le masque rompu, revolver noir au poing. Tire d\'abord pour blesser (la jambe) avant de tuer.',
+    attacks: [
+      { id: 'pistolet-moyen', label: 'Revolver noir — B3 Grave' },
+      { id: 'poing-fort', label: 'Coups (corpulent) — C3 Évanoui' }
+    ],
+    powers: ['Déni → Psychose (dangerosité selon la qualité des rencontres précédentes)', 'Stabilité Mentale en effondrement', 'Tire pour blesser avant de tuer']
   }
 };
 
@@ -1524,6 +1588,7 @@ var state = {
   combatOver: false,
   winningCamp: null,
   combatants: [],          // tableau d'objets-combattants à id stable
+  pendingReinforcements: [], // renforts en attente : rejoignent au round suivant
   _idSeq: 0,
   // transitoires de résolution (réinitialisés à chaque round) :
   _queue: null,            // tableau de groupes de F.R. : [[action,...], [action,...]]
@@ -1553,10 +1618,10 @@ function getCombatant(id) {
   return null;
 }
 function livingOf(camp) {
-  return state.combatants.filter(function(c) { return c.camp === camp && !c.isDown; });
+  return state.combatants.filter(function(c) { return c.camp === camp && !c.isDown && !c.hasFled; });
 }
 function allLiving() {
-  return state.combatants.filter(function(c) { return !c.isDown; });
+  return state.combatants.filter(function(c) { return !c.isDown && !c.hasFled; });
 }
 function opposingCamp(camp) { return camp === 'X' ? 'Y' : 'X'; }
 function campDefeated(camp) { return livingOf(camp).length === 0; }
@@ -1990,7 +2055,8 @@ var CREATURE_OPTIONS =
   '<option value="mannequin">Mannequin</option>' +
   '<option value="nurse">Nurse (L\'Infirmière)</option>' +
   '<option value="abstract-daddy">Abstract Daddy (Idéal du Père)</option>' +
-  '<option value="pyramid-head">Pyramid Head (Le Bourreau)</option>';
+  '<option value="pyramid-head">Pyramid Head (Le Bourreau)</option>' +
+  '<option value="eddie">Eddie Dombrowski</option>';
 
 var PROTECTION_OPTIONS =
   '<option value="0|0">Aucune</option>' +
@@ -1999,6 +2065,14 @@ var PROTECTION_OPTIONS =
   '<option value="0|2">Cotte de maille — R2</option>' +
   '<option value="1|3">Gilet pare-balle — R3 A1</option>' +
   '<option value="1|2">Casque intégral — R2 A1</option>';
+
+// État de blessure de départ (combats enchaînés sans soin). 0 = indemne … 4 = Incapacitante.
+var INIT_WOUND_OPTIONS =
+  '<option value="0">Indemne</option>' +
+  '<option value="1">Blessure Légère (3)</option>' +
+  '<option value="2">Blessure Sérieuse (5)</option>' +
+  '<option value="3">Blessure Grave (7)</option>' +
+  '<option value="4">Blessure Incapacitante (9)</option>';
 
 function addSlot(camp) {
   setupRoster[camp].push({ key: null });
@@ -2036,6 +2110,9 @@ function renderRoster(camp) {
       extra += '<label class="slot-field">Arme<select class="setup-select" id="slotwpn-' + p + '" ' + oc + '>' + STANDARD_WEAPON_OPTIONS + '</select></label>';
       extra += '<label class="slot-field">Protection<select class="setup-select" id="slotprot-' + p + '" ' + oc + '>' + PROTECTION_OPTIONS + '</select></label>';
     }
+    if (slot.key) {
+      extra += '<label class="slot-field">État initial<select class="setup-select" id="slotwound-' + p + '" ' + oc + '>' + INIT_WOUND_OPTIONS + '</select></label>';
+    }
     html += '<div class="roster-row"><div class="roster-main">' +
             '<select class="setup-select" id="slot-' + p + '" onchange="onSlotSelect(\'' + camp + '\',' + i + ')">' + CREATURE_OPTIONS + '</select>' +
             extra +
@@ -2046,6 +2123,7 @@ function renderRoster(camp) {
   setupRoster[camp].forEach(function(slot, i) {
     var p = camp + '-' + i;
     if (slot.key) document.getElementById('slot-' + p).value = slot.key;
+    if (slot.key) { var swe = document.getElementById('slotwound-' + p); if (swe) swe.value = slot.initWound || 0; }
     if (slot.key === 'joueur') {
       if (slot.name) document.getElementById('slotname-' + p).value = slot.name;
       document.getElementById('slotcmb-' + p).value = (slot.cmb != null ? slot.cmb : 0);
@@ -2067,6 +2145,7 @@ function onSlotField(camp, i) {
   if ((el = document.getElementById('slotnm-' + p))) s.nm = parseInt(el.value) || 0;
   if ((el = document.getElementById('slotwpn-' + p))) s.weapon = el.value;
   if ((el = document.getElementById('slotprot-' + p))) s.protection = el.value;
+  if ((el = document.getElementById('slotwound-' + p))) s.initWound = parseInt(el.value) || 0;
 }
 
 function updateLaunchBtn() {
@@ -2079,10 +2158,11 @@ function initCombatant(camp, key, indexInCamp, slot) {
   var o = {
     id: 'c' + (state._idSeq++),
     camp: camp,
-    name: '', cmb: 0, forStat: 0, nm: 0,
+    name: '', baseName: '', cmb: 0, forStat: 0, nm: 0,
     weapon: 'poing-moyen', prevWeapon: null, weaponChanged: false,
     posture: 0, protection: '0|0', target: null,
     wounds: [0, 0, 0, 0, 0], highestWoundLevel: 0, isDown: false,
+    fleeing: false, hasFled: false,
     isCreature: false, creatureKey: null
   };
   if (key === 'joueur') {
@@ -2100,11 +2180,16 @@ function initCombatant(camp, key, indexInCamp, slot) {
     o.weapon = c.defaultWeapon; o.protection = c.defaultProtection;
     o.posture = -1; // créatures offensives par défaut
   }
+  o.baseName = o.name;
+  // état de blessure initial (0 = indemne, 1 = Légère … 4 = Incapacitante)
+  var iw = slot && parseInt(slot.initWound);
+  if (iw && iw >= 1 && iw <= 4) { o.wounds[iw - 1] = 1; o.highestWoundLevel = computeHighestWound(o.wounds); }
   return o;
 }
 
 function launchCombat() {
   state.combatants = [];
+  state.pendingReinforcements = [];
   state._idSeq = 0;
   state.round = 0;
   state.combatOver = false;
@@ -2117,19 +2202,26 @@ function launchCombat() {
     });
   });
 
-  // numéroter les créatures en plusieurs exemplaires (même type) : "1 - …", "2 - …"
+  renumberCreatures();
+  assignDefaultTargets();
+  goToRound();
+}
+
+// Numérote les créatures présentes en plusieurs exemplaires (même type) : "1 - …", "2 - …".
+// Idempotent (repart de baseName) → ré-appelable après l'arrivée d'un renfort.
+function renumberCreatures() {
   var counts = {};
   state.combatants.forEach(function(c) { if (c.isCreature) counts[c.creatureKey] = (counts[c.creatureKey] || 0) + 1; });
   var seen = {};
   state.combatants.forEach(function(c) {
-    if (c.isCreature && counts[c.creatureKey] > 1) {
+    if (!c.isCreature) return;
+    if (counts[c.creatureKey] > 1) {
       seen[c.creatureKey] = (seen[c.creatureKey] || 0) + 1;
-      c.name = seen[c.creatureKey] + ' - ' + c.name;
+      c.name = seen[c.creatureKey] + ' - ' + c.baseName;
+    } else {
+      c.name = c.baseName;
     }
   });
-
-  assignDefaultTargets();
-  goToRound();
 }
 
 function assignDefaultTargets() {
@@ -2163,6 +2255,13 @@ function backToSetup() { showScreen('setup-screen'); }
 
 function goToRound() {
   state.round++;
+  renderRoundCards();
+  showScreen('round-screen');
+}
+
+// (Re)construit les cartouches des combattants encore en lice, sans toucher au n° de round.
+// Appelé à chaque round ET après l'arrivée d'un renfort (qui rejoint le round en cours).
+function renderRoundCards() {
   assignDefaultTargets();
 
   var grid = document.getElementById('cards-grid');
@@ -2180,7 +2279,6 @@ function goToRound() {
   document.getElementById('config-round-display').textContent = 'ROUND ' + state.round;
   updateNDs();
   checkRoundReady();
-  showScreen('round-screen');
 }
 
 function buildCombatantCard(c) {
@@ -2213,7 +2311,10 @@ function buildCombatantCard(c) {
 
   h += '<div class="field"><label>Cible</label><select id="card-' + c.id + '-target" onchange="onTargetChange(\'' + c.id + '\')"></select></div>';
 
-  h += '<div class="card-tohit-wrap">' +
+  h += '<div class="flee-row"><button type="button" class="flee-toggle" id="card-' + c.id + '-flee-btn" onclick="toggleFlee(\'' + c.id + '\')">&#127939; Prendre la fuite</button></div>';
+  h += '<div class="flee-notice disabled-action" id="card-' + c.id + '-flee-notice" style="display:none;">Quitte le combat ce round (pas d\'attaque). Peut encore être frappé en se repliant ; s\'il survit, il a disparu au round suivant.</div>';
+
+  h += '<div class="card-tohit-wrap" id="card-' + c.id + '-tohit-wrap">' +
        '<div class="dice-instruction" id="card-' + c.id + '-instruction"></div>' +
        '<div id="card-' + c.id + '-nm-info" class="nm-reminder" style="display:none;"></div>' +
        '<div id="card-' + c.id + '-wound-reminder" class="nm-reminder" style="display:none;"></div>' +
@@ -2300,6 +2401,7 @@ function populateCard(c) {
   document.getElementById('card-' + id + '-weapon-change-msg').style.display = 'none';
   document.getElementById('card-' + id + '-tohit-area').style.display = 'block';
   document.getElementById('card-' + id + '-tohit').value = '';
+  updateFleeUI(c);
 }
 
 function populateTargetSelect(c) {
@@ -2378,10 +2480,37 @@ function updateNDs() {
   });
 }
 
+function toggleFlee(id) {
+  var c = getCombatant(id);
+  if (!c) return;
+  c.fleeing = !c.fleeing;
+  if (c.fleeing) c.weaponChanged = false; // fuir et changer d'arme sont exclusifs
+  updateFleeUI(c);
+  checkRoundReady();
+}
+
+function updateFleeUI(c) {
+  var btn = document.getElementById('card-' + c.id + '-flee-btn');
+  if (!btn) return;
+  var notice = document.getElementById('card-' + c.id + '-flee-notice');
+  var tohit = document.getElementById('card-' + c.id + '-tohit-wrap');
+  if (c.fleeing) {
+    btn.classList.add('active');
+    btn.innerHTML = '↩ Annuler la fuite';
+    if (notice) notice.style.display = 'block';
+    if (tohit) tohit.style.display = 'none';
+  } else {
+    btn.classList.remove('active');
+    btn.innerHTML = '🏃 Prendre la fuite';
+    if (notice) notice.style.display = 'none';
+    if (tohit) tohit.style.display = '';
+  }
+}
+
 function checkRoundReady() {
   var ready = true;
   allLiving().forEach(function(c) {
-    if (c.weaponChanged) return;
+    if (c.weaponChanged || c.fleeing) return;
     var v = parseInt(document.getElementById('card-' + c.id + '-tohit').value);
     if (isNaN(v) || v < 2 || v > 12) ready = false;
   });
@@ -2413,7 +2542,8 @@ function readCardsIntoState() {
 // ============================================================
 
 function computeAction(c) {
-  var act = { attackerId: c.id, targetId: c.target, raw: null, weaponChanged: c.weaponChanged };
+  var act = { attackerId: c.id, targetId: c.target, raw: null, weaponChanged: c.weaponChanged, fled: c.fleeing };
+  if (c.fleeing) return act;
   if (c.weaponChanged) return act;
   var raw = parseInt(document.getElementById('card-' + c.id + '-tohit').value);
   if (isNaN(raw)) return act;
@@ -2471,7 +2601,7 @@ function buildScoresTable(actions) {
     var cls = CAMPS[c.camp].cls;
     h += '<div class="combatant-result ' + cls + '"><div class="cr-name">' + CAMPS[c.camp].icon + ' ' + esc(c.name) + '</div>';
     if (a.raw === null) {
-      h += '<div class="disabled-action">Perd son action (changement d\'arme)</div>';
+      h += '<div class="disabled-action">' + (a.fled ? '🏃 Prend la fuite — quitte le combat' : 'Perd son action (changement d\'arme)') + '</div>';
     } else {
       var tgt = getCombatant(a.targetId);
       h += '<div class="score-row"><span>Cible</span><span class="val">' + esc(tgt ? tgt.name : '—') + '</span></div>';
@@ -2680,6 +2810,13 @@ function resolveEncaissementHTML(action, attacker, defender, blessLevel) {
 // ============================================================
 
 function buildSummary() {
+  // Finaliser les fuites : qui a déclaré fuir ET survit au round a quitté le combat ;
+  // celui qui a été neutralisé en se repliant (isDown) reste « hors combat », pas « en fuite ».
+  state.combatants.forEach(function(c) {
+    if (c.fleeing && !c.isDown) c.hasFled = true;
+    c.fleeing = false;
+  });
+
   var container = document.getElementById('results-body');
   var html = '';
   html += '<div class="damage-section"><h3>Bilan du Round ' + state.round + '</h3>';
@@ -2690,6 +2827,7 @@ function buildSummary() {
       html += '<div class="combatant-result ' + cls + '"><div class="cr-name">' + CAMPS[camp].icon + ' ' + esc(c.name) + '</div>';
       html += '<div class="wound-tracker"><div class="wound-tracker-title">Blessures</div><div class="wound-pips">' + renderWoundPips(c.wounds) + '</div></div>';
       if (c.isDown) html += '<div style="color:var(--red2);font-family:\'Cinzel\',serif;font-size:14px;text-align:center;margin-top:8px;letter-spacing:0.1em;">' + (c.wounds[4] >= 1 ? 'AGONIE / MORT' : 'HORS COMBAT') + '</div>';
+      else if (c.hasFled) html += '<div style="color:var(--gold2);font-family:\'Cinzel\',serif;font-size:14px;text-align:center;margin-top:8px;letter-spacing:0.1em;">🏃 A FUI LE COMBAT</div>';
       html += '</div>';
     });
   });
@@ -2720,9 +2858,68 @@ function nextRound() {
   state.combatants.forEach(function(c) {
     c.prevWeapon = c.weapon;
     c.weaponChanged = false;
+    c.fleeing = false;
     c.highestWoundLevel = computeHighestWound(c.wounds);
   });
+  // Les renforts déclarés au round précédent entrent maintenant en lice.
+  if (state.pendingReinforcements.length) {
+    state.pendingReinforcements.forEach(function(c) { state.combatants.push(c); });
+    state.pendingReinforcements = [];
+    renumberCreatures();
+  }
   goToRound();
+}
+
+// ============================================================
+// RENFORT — un combattant rejoint en cours de combat (au round suivant)
+// ============================================================
+
+function toggleRenfort() {
+  var panel = document.getElementById('renfort-panel');
+  var hidden = panel.classList.toggle('hidden');
+  if (!hidden) {
+    document.getElementById('renf-type').innerHTML = CREATURE_OPTIONS;
+    document.getElementById('renf-weapon').innerHTML = STANDARD_WEAPON_OPTIONS;
+    document.getElementById('renf-protection').innerHTML = PROTECTION_OPTIONS;
+    document.getElementById('renf-wound').innerHTML = INIT_WOUND_OPTIONS;
+    document.getElementById('renf-joueur-fields').style.display = 'none';
+    document.getElementById('renf-add-btn').disabled = true;
+    document.getElementById('renf-name').value = '';
+    document.getElementById('renf-cmb').value = 0;
+    document.getElementById('renf-for').value = 0;
+    document.getElementById('renf-nm').value = 0;
+  }
+}
+
+function onRenfortType() {
+  var key = document.getElementById('renf-type').value;
+  document.getElementById('renf-joueur-fields').style.display = (key === 'joueur') ? 'block' : 'none';
+  document.getElementById('renf-add-btn').disabled = !key;
+}
+
+function addRenfort() {
+  var camp = document.getElementById('renf-camp').value;
+  var key = document.getElementById('renf-type').value;
+  if (!key) return;
+  var slot = { key: key, initWound: parseInt(document.getElementById('renf-wound').value) || 0 };
+  if (key === 'joueur') {
+    slot.name = document.getElementById('renf-name').value;
+    slot.cmb = parseInt(document.getElementById('renf-cmb').value) || 0;
+    slot.forStat = parseInt(document.getElementById('renf-for').value) || 0;
+    slot.nm = parseInt(document.getElementById('renf-nm').value) || 0;
+    slot.weapon = document.getElementById('renf-weapon').value;
+    slot.protection = document.getElementById('renf-protection').value;
+  }
+  // index pour le nom par défaut Xn : combattants déjà dans ce camp (en lice + en attente)
+  var n = state.combatants.filter(function(c) { return c.camp === camp; }).length
+        + state.pendingReinforcements.filter(function(c) { return c.camp === camp; }).length;
+  var combatant = initCombatant(camp, key, n, slot);
+  state.pendingReinforcements.push(combatant);
+
+  var msg = document.getElementById('renfort-msg');
+  msg.textContent = '✓ ' + combatant.name + ' (Camp ' + camp + ') rejoindra au round ' + (state.round + 1) + '.';
+  msg.style.display = 'block';
+  document.getElementById('renfort-panel').classList.add('hidden');
 }
 
 // ============================================================
