@@ -4,8 +4,12 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Combat — Méthode du Dr. Chestel</title>
+<meta name="description" content="Résolution de combat pour La Méthode du Dr Chestel — scénario Silent Hill 2.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ctext y='25' x='4' font-size='24'%3E%E2%9A%94%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;900&family=Crimson+Text:ital,wght@0,400;0,600;1,400&family=Share+Tech+Mono&display=swap">
 <style>
-  @import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;900&family=Crimson+Text:ital,wght@0,400;0,600;1,400&family=Share+Tech+Mono&display=swap');
 
   :root {
     --bg:        #0a0a0d;
@@ -300,6 +304,7 @@
   }
 
   .posture-btn:hover { border-color: var(--gold); color: var(--text); }
+  .posture-btn:focus-visible { outline: 2px solid var(--gold2); outline-offset: 2px; }
 
   .posture-btn.active {
     background: rgba(201,148,58,0.12);
@@ -1190,6 +1195,16 @@
     to { opacity: 1; transform: translateY(0); }
   }
 
+  /* Respect du réglage système : pulse-red tourne en boucle infinie. */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+
   /* scrollbar */
   ::-webkit-scrollbar { width: 6px; }
   ::-webkit-scrollbar-track { background: var(--bg); }
@@ -1224,7 +1239,7 @@
   .roster-row select { width: 100%; }
   .roster-remove {
     background: rgba(200,40,40,0.12); border: 1px solid var(--border); color: var(--red2);
-    border-radius: 4px; width: 36px; height: 38px; cursor: pointer; flex: none; font-size: 16px; line-height: 1;
+    border-radius: 4px; width: 44px; height: 44px; cursor: pointer; flex: none; font-size: 16px; line-height: 1;
   }
   .roster-remove:hover { border-color: var(--red2); }
   .btn-add {
@@ -1850,12 +1865,20 @@ var NARR = {
   ]
 };
 
+function esc(s) {
+  var d = document.createElement('div');
+  d.textContent = (s == null ? '' : s);
+  return d.innerHTML;
+}
+
 function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
 
 function narr(key, replacements) {
   var t = pick(NARR[key]);
   if (replacements) {
-    for (var k in replacements) { t = t.split('[' + k + ']').join(replacements[k]); }
+    // Les valeurs viennent de champs libres (nom du combattant) et la ligne
+    // produite part dans du innerHTML : on échappe, comme partout ailleurs.
+    for (var k in replacements) { t = t.split('[' + k + ']').join(esc(replacements[k])); }
   }
   return t;
 }
@@ -1866,24 +1889,12 @@ function narr(key, replacements) {
 
 function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 
-function getDiceHint(cmb) {
-  if (cmb >= 2) return 'Lance 4D6, garde les 2 meilleurs';
-  if (cmb === 1) return 'Lance 3D6, garde les 2 meilleurs';
-  if (cmb === 0) return 'Lance 2D6, garde la somme';
-  if (cmb === -1) return 'Lance 3D6, garde les 2 plus mauvais';
-  return 'Lance 4D6, garde les 2 plus mauvais';
-}
-
 function getDiceInstruction(cmb) {
   if (cmb >= 2) return 'Lancez <strong>4D6</strong>, gardez les <strong>2 meilleurs</strong>';
   if (cmb === 1) return 'Lancez <strong>3D6</strong>, gardez les <strong>2 meilleurs</strong>';
   if (cmb === 0) return 'Lancez <strong>2D6</strong> et faites la <strong>somme</strong>';
   if (cmb === -1) return 'Lancez <strong>3D6</strong>, gardez les <strong>2 plus mauvais</strong>';
   return 'Lancez <strong>4D6</strong>, gardez les <strong>2 plus mauvais</strong>';
-}
-
-function getForInstruction(f) {
-  return getDiceInstruction(f);
 }
 
 function getPostureVal(groupId) {
@@ -1894,8 +1905,9 @@ function getPostureVal(groupId) {
 function setPosture(groupId, val) {
   var btns = document.querySelectorAll('#' + groupId + ' .posture-btn');
   btns.forEach(function(b) {
-    b.classList.remove('active');
-    if (parseInt(b.dataset.val) === val) b.classList.add('active');
+    var on = (parseInt(b.dataset.val) === val);
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-checked', on ? 'true' : 'false');
   });
   updateNDs();
 }
@@ -1931,18 +1943,6 @@ function addWound(wounds, level) {
     }
   }
   // 2 mortelles = death handled externally
-}
-
-function isNeutralized(wounds) {
-  // B4+ Incapacitante or B5 Mortelle present
-  if (wounds[3] > 0) return 'incap';
-  if (wounds[4] > 0) return 'mortelle';
-  if (wounds[4] >= 2) return 'death';
-  return false;
-}
-
-function isDead(wounds) {
-  return wounds[4] >= 2;
 }
 
 function renderWoundPips(wounds) {
@@ -2029,18 +2029,13 @@ function populateWeaponSelect(selectEl, creatureKey) {
   }
 }
 
-function esc(s) {
-  var d = document.createElement('div');
-  d.textContent = s;
-  return d.innerHTML;
-}
-
 // Pose une posture active SANS déclencher updateNDs (utilisé pendant le rendu des cartes).
 function setPostureSilent(groupId, val) {
   var btns = document.querySelectorAll('#' + groupId + ' .posture-btn');
   btns.forEach(function(b) {
-    b.classList.remove('active');
-    if (parseInt(b.dataset.val) === val) b.classList.add('active');
+    var on = (parseInt(b.dataset.val) === val);
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-checked', on ? 'true' : 'false');
   });
 }
 
@@ -2303,10 +2298,10 @@ function buildCombatantCard(c) {
   }
 
   // --- Essentiels du round (visibles) ---
-  h += '<div class="field"><label>Posture</label><div class="posture-group" id="' + pg + '">' +
-       '<div class="posture-btn" data-val="-1" onclick="setPosture(\'' + pg + '\',-1)">Offensive<br><small>-1 ND</small></div>' +
-       '<div class="posture-btn active" data-val="0" onclick="setPosture(\'' + pg + '\',0)">Neutre<br><small>&#177;0</small></div>' +
-       '<div class="posture-btn" data-val="+1" onclick="setPosture(\'' + pg + '\',1)">Défensive<br><small>+1 ND</small></div>' +
+  h += '<div class="field"><label id="' + pg + '-lbl">Posture</label><div class="posture-group" id="' + pg + '" role="radiogroup" aria-labelledby="' + pg + '-lbl">' +
+       '<button type="button" class="posture-btn" role="radio" aria-checked="false" data-val="-1" onclick="setPosture(\'' + pg + '\',-1)">Offensive<br><small>-1 ND</small></button>' +
+       '<button type="button" class="posture-btn active" role="radio" aria-checked="true" data-val="0" onclick="setPosture(\'' + pg + '\',0)">Neutre<br><small>&#177;0</small></button>' +
+       '<button type="button" class="posture-btn" role="radio" aria-checked="false" data-val="1" onclick="setPosture(\'' + pg + '\',1)">Défensive<br><small>+1 ND</small></button>' +
        '</div></div>';
 
   h += '<div class="field"><label>Cible</label><select id="card-' + c.id + '-target" onchange="onTargetChange(\'' + c.id + '\')"></select></div>';
