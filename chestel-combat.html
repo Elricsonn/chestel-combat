@@ -1389,7 +1389,7 @@
   </div>
 
   <div class="screen-inner fade-in">
-    <button class="btn-back" onclick="backToSetup()">&#8592; Nouveau combat</button>
+    <button class="btn-back" onclick="quitCombat()">&#8592; Nouveau combat</button>
 
     <div class="round-banner">
       <div class="round-number" id="config-round-display">ROUND 1</div>
@@ -2243,6 +2243,14 @@ function showScreen(id) {
 }
 
 function backToSetup() { showScreen('setup-screen'); }
+
+// Bouton « Nouveau combat » de l'écran de round : rien n'est enregistré, donc on demande
+// avant de quitter un combat entamé (round 2 et suivants, ou renfort déjà annoncé).
+function quitCombat() {
+  var entame = state.round > 1 || state.pendingReinforcements.length > 0;
+  if (entame && !window.confirm('Quitter ce combat ? Les blessures et le round en cours seront perdus.')) return;
+  backToSetup();
+}
 
 // ============================================================
 // ÉCRAN DU ROUND — CARTOUCHES (config + jet de toucher fusionnés)
