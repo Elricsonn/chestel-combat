@@ -2481,6 +2481,8 @@ function toggleFlee(id) {
   c.fleeing = !c.fleeing;
   if (c.fleeing) c.weaponChanged = false; // fuir et changer d'arme sont exclusifs
   updateFleeUI(c);
+  // fuite annulée : relire l'arme choisie, sinon le champ du jet reste masqué alors qu'il est exigé
+  if (!c.fleeing) onWeaponChange(id);
   checkRoundReady();
 }
 
