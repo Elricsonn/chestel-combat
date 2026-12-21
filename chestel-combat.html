@@ -2258,12 +2258,13 @@ function quitCombat() {
 
 function goToRound() {
   state.round++;
+  document.getElementById('renfort-msg').style.display = 'none'; // l'annonce du round précédent est périmée
   renderRoundCards();
   showScreen('round-screen');
 }
 
 // (Re)construit les cartouches des combattants encore en lice, sans toucher au n° de round.
-// Appelé à chaque round ET après l'arrivée d'un renfort (qui rejoint le round en cours).
+// Appelé au début de chaque round (un renfort n'entre en lice qu'au round suivant).
 function renderRoundCards() {
   assignDefaultTargets();
 
