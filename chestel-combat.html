@@ -2224,7 +2224,7 @@ function assignDefaultTargets() {
     if (c.isDown) return;
     var foes = livingOf(opposingCamp(c.camp));
     var cur = c.target ? getCombatant(c.target) : null;
-    if (!cur || cur.isDown || cur.camp === c.camp) {
+    if (!cur || cur.isDown || cur.hasFled || cur.camp === c.camp) {
       c.target = foes.length ? foes[0].id : null;
     }
   });
@@ -2406,7 +2406,7 @@ function populateTargetSelect(c) {
   foes.forEach(function(f) { html += '<option value="' + f.id + '">' + esc(f.name || f.id) + '</option>'; });
   sel.innerHTML = html;
   var cur = c.target ? getCombatant(c.target) : null;
-  if (cur && !cur.isDown && cur.camp !== c.camp) { sel.value = c.target; }
+  if (cur && !cur.isDown && !cur.hasFled && cur.camp !== c.camp) { sel.value = c.target; }
   else if (foes.length) { c.target = foes[0].id; sel.value = c.target; }
 }
 
@@ -2669,6 +2669,10 @@ function processNextAction() {
   }
 
   var target = getCombatant(action.targetId);
+  if (target && target.hasFled) {
+    container.insertAdjacentHTML('beforeend', '<div class="damage-section"><h3>Action de ' + esc(attacker.name) + '</h3><div class="action-skip">Cible en fuite, hors d\'atteinte — action perdue.</div></div>');
+    state._aIndex++; processNextAction(); return;
+  }
   if (!target || state._downAtGroupStart[action.targetId]) {
     container.insertAdjacentHTML('beforeend', '<div class="damage-section"><h3>Action de ' + esc(attacker.name) + '</h3><div class="action-skip">Cible déjà neutralisée — action perdue.</div></div>');
     state._aIndex++; processNextAction(); return;
